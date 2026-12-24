@@ -264,14 +264,22 @@ class LineProbeRun extends ChangeNotifier {
   /// The title's lines when it was asked: a detail loaded again with other lines does not reuse it.
   final List<String> lineNames;
 
-  /// The lines asked about, by their place in the title's lines, in the order of the request.
+  /// All matching lines, including those outside the automatic budget. They remain playback fallbacks.
   final List<int> asked;
+
+  // The v1 engine skips anything past the first six lines in each SSE request.
+  static const batchSize = 6;
+  int _batchStart = 0;
+  int _batchEnd = 0;
+  int _target = 0;
+  int get target => _target;
+  int get completed => _results.length;
 
   final _results = <int, LineProbe>{};
   StreamSubscription<LineProbe>? _sub;
   final DateTime startedAt = DateTime.now();
   DateTime? finishedAt;
-  bool _running = true;
+  bool _running = false;
 
   /// The engine could not probe: it is from before the probe ([unsupported]), or the request failed.
   bool failed = false;
@@ -284,13 +292,19 @@ class LineProbeRun extends ChangeNotifier {
 
   /// What is known of [line]: its answer, [LineProbeState.testing] while it is being measured, null when it was not
   /// asked about (it does not have the episode) or no answer came.
-  LineProbe? of(int line) => _results[line] ?? (_running && asked.contains(line) ? LineProbe.testing(line) : null);
+  LineProbe? of(int line) => _results[line] ?? (_running && asked.getRange(_batchStart, _batchEnd).contains(line) ? LineProbe.testing(line) : null);
 
-  void _start(Stream<LineProbe> answers, VoidCallback onChanged) {
-    _sub = answers.listen(
+  void _start(int count, Stream<LineProbe> Function(int, int) request, VoidCallback onChanged) {
+    _target = count;
+    if (running) return; // Extend the active run after its current batch.
+    _running = true;
+    finishedAt = null;
+    _batchStart = _batchEnd;
+    _batchEnd = (_batchStart + batchSize).clamp(0, count);
+    _sub = request(_batchStart, _batchEnd).listen(
       (p) {
-        if (p.index < 0 || p.index >= asked.length) return;
-        final line = asked[p.index];
+        if (p.index < 0 || p.index >= _batchEnd - _batchStart) return;
+        final line = asked[_batchStart + p.index];
         _results[line] = p.withIndex(line);
         notifyListeners();
         onChanged();
@@ -304,8 +318,13 @@ class LineProbeRun extends ChangeNotifier {
         onChanged();
       },
       onDone: () {
+        _sub = null;
         _running = false;
-        finishedAt = DateTime.now();
+        if (_batchEnd < _target) {
+          _start(_target, request, onChanged);
+        } else {
+          finishedAt = DateTime.now();
+        }
         notifyListeners();
         onChanged();
       },
@@ -363,31 +382,52 @@ class LineProbes extends ChangeNotifier {
     if (!_valid(d, line, episode)) return null;
     final run = _runs[episodeKey(d, line, episode)];
     if (run == null || !identical(run.client, client) || !listEquals(run.lineNames, [for (final l in d.lines) l.name])) return null;
-    if (!run.running && DateTime.now().difference(run.startedAt) > maxAge) return null;
+    if (!run.running && DateTime.now().difference(run.finishedAt ?? run.startedAt) > maxAge) return null;
     return run;
   }
 
-  /// Probes the episode at [line] / [episode] on every line of [d] that has it, unless a fresh probe of it is there
-  /// already ([again] asks anew). Null when there is nothing to choose between: fewer than two lines have it, or
-  /// the title is in a drive (the user's own files).
-  LineProbeRun? probe(EngineClient client, VodDetail d, {required int line, required int episode, bool direct = false, bool again = false}) {
+  /// Zero [limit] tests every matching line. A larger budget continues a recent run without retesting its first batch.
+  LineProbeRun? probe(
+    EngineClient client,
+    VodDetail d, {
+    required int line,
+    required int episode,
+    bool direct = false,
+    bool again = false,
+    int limit = LineProbeRun.batchSize,
+  }) {
     if (!_valid(d, line, episode) || d.site.startsWith('drive:')) return null;
-    if (!again) {
-      final known = find(client, d, line, episode);
-      if (known != null) return known;
-    }
     final lines = linesWith(d, line, episode);
     if (lines.length < 2) return null;
+    final count = limit > 0 && limit < lines.length ? limit : lines.length;
+    final indices = [for (final (i, _) in lines) i];
+    final known = again ? null : find(client, d, line, episode);
+    if (known != null && known.unsupported) return known;
     final key = episodeKey(d, line, episode);
-    _runs.remove(key)?.cancel();
-    final run = LineProbeRun._(key: key, client: client, lineNames: [for (final l in d.lines) l.name], asked: [for (final (i, _) in lines) i]);
-    _runs[key] = run;
+    final LineProbeRun run;
+    if (known != null && listEquals(indices, known.asked) && (known.running || known.completed == known.target)) {
+      if (known.target >= count) return known;
+      run = known;
+    } else {
+      _runs.remove(key)?.cancel();
+      run = LineProbeRun._(key: key, client: client, lineNames: [for (final l in d.lines) l.name], asked: indices);
+      _runs[key] = run;
+    }
     run._start(
-      client.probeLines(d.site, [for (final (i, at) in lines) (line: d.lines[i].name, episodeId: d.lines[i].episodes[at].id)], direct: direct),
+      count,
+      (start, end) => client.probeLines(d.site, [
+        for (final (i, at) in lines.getRange(start, end)) (line: d.lines[i].name, episodeId: d.lines[i].episodes[at].id),
+      ], direct: direct),
       notifyListeners,
     );
     notifyListeners();
     return run;
+  }
+
+  /// A manual stop keeps the completed measurements visible.
+  void stop(LineProbeRun run) {
+    run.cancel();
+    notifyListeners();
   }
 
   /// Stops [run] when nobody needs it any more (the detail page that asked for it closed); what it had not
