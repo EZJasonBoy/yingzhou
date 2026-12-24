@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../cache_folders.dart';
 import '../diagnostics/diagnostics.dart';
 import 'local_engine.dart';
 
@@ -72,7 +73,12 @@ class DesktopEngine implements LocalEngine {
     ];
     _diag.store.engineStarted('$java ${args.join(' ')}');
     try {
-      final process = await Process.start(java, args);
+      // Java launchers on Windows can lose non-ASCII characters in argv. The
+      // Unicode environment also keeps private folder names out of diagnostics.
+      final process = await Process.start(java, args, environment: {
+        'YINGZHOU_DATA_CACHE_DIR': CacheFolder.general?.directory('data') ?? '',
+        'YINGZHOU_STREAM_CACHE_DIR': CacheFolder.playback?.directory('stream') ?? '',
+      });
       _process = process;
       _stopping = false;
       const decoder = Utf8Decoder(allowMalformed: true);

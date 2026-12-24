@@ -15,6 +15,7 @@ import okhttp3.OkHttpClient
 import tvbox.engine.api.EngineModuleOptions
 import tvbox.engine.api.engineModule
 import tvbox.engine.core.Engine
+import tvbox.engine.core.cache.CacheDirectory
 import tvbox.engine.core.config.ConfigLoader
 import tvbox.engine.core.config.ConfigLocator
 import tvbox.engine.core.model.Capabilities
@@ -98,7 +99,9 @@ fun main(args: Array<String>) {
     val moduleClient = networkProxy.client(client, NetworkProxy.MODULES)
     val playbackClient = networkProxy.client(client, NetworkProxy.PLAYBACK)
     // Copies of configs and site answers: on disk with the data, in memory in demo mode; a check keeps nothing.
-    val dataCache = if (check) null else tvbox.engine.core.cache.DataCache(dataDir?.let { File(it, "cache/data") })
+    val dataCache = if (check) null else tvbox.engine.core.cache.DataCache(dataDir?.let {
+        CacheDirectory.resolve(System.getenv("YINGZHOU_DATA_CACHE_DIR"), "data", File(it, "cache/data"))
+    })
     // What jar spiders request through the host's classes (com.github.catvod.net.OkHttp) follows the same rules.
     tvbox.engine.jarhost.HostBridge.baseClient = client
     tvbox.engine.jarhost.HostBridge.playbackClient = playbackClient
@@ -136,7 +139,9 @@ fun main(args: Array<String>) {
     // Web page sniffing in a headless Edge/Chrome, when one is installed.
     val sniffer = CdpSniffer.findBrowser()?.let { CdpSniffer(it, File(work, "sniff-profile"), client, network = network, networkProxy = networkProxy) }
     // The HLS streams players are served, kept on disk; an engine without a data folder (--demo) starts with none.
-    val streamDir = File(work, "cache/stream").also { if (dataDir == null) it.deleteRecursively() }
+    val defaultStreamDir = File(work, "cache/stream").also { if (dataDir == null) it.deleteRecursively() }
+    val streamDir = if (dataDir == null) defaultStreamDir else
+        CacheDirectory.resolve(System.getenv("YINGZHOU_STREAM_CACHE_DIR"), "stream", defaultStreamDir)
     val streamCache = tvbox.engine.core.cache.StreamCache(client, tvbox.engine.core.cache.StreamStore(streamDir), log = { System.err.println(it) })
     val engine = Engine(
         info = EngineInfo(
@@ -162,9 +167,10 @@ fun main(args: Array<String>) {
         network = network,
         streamCache = streamCache,
     )
-    // Episodes downloaded for offline viewing: pinned streams in the stream cache's folder (or a folder the user picks).
+    // A different playback cache must not silently move the default location for offline downloads.
+    val downloadStore = if (streamDir == defaultStreamDir) streamCache.store else tvbox.engine.core.cache.StreamStore(defaultStreamDir, Long.MAX_VALUE)
     val downloads = if (check) null else tvbox.engine.core.download.DownloadManager(
-        client, streamCache.store, stateFile = dataDir?.let { File(it, "downloads.json") },
+        client, downloadStore, stateFile = dataDir?.let { File(it, "downloads.json") },
         resolver = { engine.config(); engine.resolvePlay(it) }, cleaner = engine::cleanPlaylist, localBase = local,
         exportDir = { File(System.getProperty("user.home"), "Downloads").takeIf { it.isDirectory } ?: File(work, "exports") },
         log = { System.err.println(it) },

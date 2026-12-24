@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'app_state.dart';
+import 'cache_folders.dart';
 import 'desktop/desktop_window.dart';
 import 'diagnostics/diagnostics.dart';
 import 'engine/engine_client.dart';
@@ -31,6 +32,7 @@ Future<void> _main() async {
   await PlaybackHost.init();
   final settings = await SharedPreferencesSettings.load();
   DesktopWindow.instance.restoreAndTrack(settings);
+  await CacheFolder.initialize();
   // Posters are kept on disk (see ui/poster_cache.dart).
   PosterCache.instance = await PosterCache.open();
   // Phone, tablet, TV or desktop (ui/device_form.dart): the system's answer and the user's override.

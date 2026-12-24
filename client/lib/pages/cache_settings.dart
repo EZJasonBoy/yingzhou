@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_state.dart';
 import '../engine/models.dart';
 import '../ui/poster_cache.dart';
+import 'cache_folder_tile.dart';
 
 String _twoDigits(int n) => n.toString().padLeft(2, '0');
 
@@ -171,6 +172,7 @@ class _CacheSettingsState extends State<CacheSettings> {
                   ),
                 ],
               ),
+              const CacheFolderTile(playback: false),
             ],
           ),
         ),

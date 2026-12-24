@@ -135,7 +135,8 @@ class AppState extends ChangeNotifier {
 
   /// The engine in use is on another device in this network (not this device, not reached over the internet or a
   /// VPN such as Tailscale).
-  bool get engineOnLan => !_isLocal(engineUrl) && isLanHost(Uri.tryParse(engineUrl)?.host ?? '');
+  bool get localEngine => _isLocal(engineUrl);
+  bool get engineOnLan => !localEngine && isLanHost(Uri.tryParse(engineUrl)?.host ?? '');
 
   /// Whether players should fetch the video from the source themselves, the engine only finding the address (and
   /// cutting ads from playlists): for an engine far away, so the video does not travel source → engine → here.

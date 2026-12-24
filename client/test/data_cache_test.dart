@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:tvbox_client/app_state.dart';
+import 'package:tvbox_client/cache_folders.dart';
+import 'package:tvbox_client/cache_folders_io.dart';
 import 'package:tvbox_client/engine/engine_client.dart';
 import 'package:tvbox_client/main.dart';
 import 'package:tvbox_client/pages/cache_settings.dart';
@@ -237,6 +239,40 @@ void main() {
 
     await cache.clear();
     expect(await cache.size(), 0);
+  });
+
+  test('cache roots are independent and persist, fall back when absent and reject an occupied folder', () async {
+    final support = await Directory.systemTemp.createTemp('yingzhou-locations-');
+    addTearDown(() => support.delete(recursive: true));
+    final selected = await Directory.fromUri(support.uri.resolve('新目录/')).create();
+    final location = await DiskCacheFolder.open(support, playback: false);
+    final occupied = await Directory.fromUri(selected.uri.resolve('YingzhouCache/data/')).create(recursive: true);
+    final own = await File.fromUri(occupied.uri.resolve('mine.txt')).writeAsString('private');
+    await expectLater(location.save(selected.path), throwsA(isA<FileSystemException>()));
+    expect(await own.readAsString(), 'private');
+    expect(location.pending, isFalse);
+    await own.rename(File.fromUri(selected.uri.resolve('mine.txt')).path);
+    await location.save(selected.path);
+    expect(location.pending, isTrue);
+    expect(location.directory('data'), isNull);
+    final loaded = await DiskCacheFolder.open(support, playback: false);
+    CacheFolder.general = loaded;
+    addTearDown(() => CacheFolder.general = null);
+    final posters = await PosterCache.open();
+    final posterDir = Directory.fromUri(selected.uri.resolve('YingzhouCache/posters/'));
+    final testFile = File.fromUri(posterDir.uri.resolve('00000000000000000000000000000000'));
+    await testFile.writeAsString('poster');
+    expect(await posters!.size(), 6);
+    await posters.clear();
+    expect(await testFile.exists(), isFalse);
+    expect(await File.fromUri(posterDir.uri.resolve('.yingzhou-cache')).exists(), isTrue);
+    expect((await DiskCacheFolder.open(support, playback: true)).selected, isEmpty);
+    await selected.rename(Directory.fromUri(support.uri.resolve('unmounted/')).path);
+    final missing = await DiskCacheFolder.open(support, playback: false);
+    expect(missing.unavailable, isTrue);
+    expect(missing.directory('posters'), isNull);
+    await missing.save('');
+    expect((await DiskCacheFolder.open(support, playback: false)).selected, isEmpty);
   });
 
   test('times and sizes read naturally', () {

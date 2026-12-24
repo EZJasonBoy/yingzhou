@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_state.dart';
 import '../engine/models.dart';
 import '../engine/stream_cache_models.dart';
+import 'cache_folder_tile.dart';
 
 /// 播放缓存: the engine's stream cache on the 源 page — how much it holds, the switch, the size it may grow to, and
 /// a button to empty it. Shows nothing when the connected engine has no stream cache.
@@ -149,6 +150,7 @@ class _StreamCacheSettingsState extends State<StreamCacheSettings> {
                   key: const Key('stream-cache-free'),
                   style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
                 ),
+              const CacheFolderTile(playback: true),
             ],
           ),
         ),
