@@ -64,6 +64,33 @@ void main() {
     expect(find.textContaining('搜索完成 · 1/1 个站点 · 找到 1 条'), findsOneWidget);
   });
 
+  testWidgets('many search sites wrap and the last site is selectable by pointer', (tester) async {
+    tester.view.physicalSize = const Size(900, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final engine = fakeEngine(hasConfig: true, searchHits: {
+      for (var i = 1; i <= 40; i++) 'provider$i': [
+        {'site': 'provider$i', 'id': '$i', 'name': '结果$i'},
+      ],
+    });
+    await tester.pumpWidget(TvboxApp(state: AppState(clientFactory: (url) => EngineClient(url, httpClient: engine))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('搜索'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '结果');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('search-site-provider1'));
+    final last = find.byKey(const ValueKey('search-site-provider40'));
+    expect(tester.getTopLeft(last).dy, greaterThan(tester.getTopLeft(first).dy));
+    await tester.drag(find.byKey(const Key('search-site-choices')), const Offset(0, -1200));
+    await tester.pumpAndSettle();
+    await tester.tap(last);
+    await tester.pumpAndSettle();
+    expect(find.text('结果40'), findsOneWidget);
+    expect(find.text('结果1'), findsNothing);
+  });
+
   testWidgets('detail offers resume from history, favorites show up under 我的', (tester) async {
     await pumpApp(tester, hasConfig: true, history: [
       {

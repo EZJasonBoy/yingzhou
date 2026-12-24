@@ -138,34 +138,38 @@ class _SearchPageState extends State<SearchPage> {
                   ],
                 ),
               ),
-            if (_perSite.length > 1)
-              SizedBox(
-                height: 48,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text('全部 ${_results.length}'),
-                        selected: _siteFilter == null,
-                        onSelected: (_) => setState(() => _siteFilter = null),
-                      ),
-                    ),
-                    for (final e in _perSite.entries)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text('${state.siteName(e.key)} ${e.value}'),
-                          selected: _siteFilter == e.key,
-                          onSelected: (_) => setState(() => _siteFilter = e.key),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+            if (_perSite.length > 1) _siteChoices(state),
             Expanded(child: _body(visible, state)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _siteChoices(AppState state) {
+    final height = MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: height * 0.27, minWidth: double.infinity),
+      child: SingleChildScrollView(
+        key: const Key('search-site-choices'),
+        primary: false,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            ChoiceChip(
+              label: Text('全部 ${_results.length}'),
+              selected: _siteFilter == null,
+              onSelected: (_) => setState(() => _siteFilter = null),
+            ),
+            for (final e in _perSite.entries)
+              ChoiceChip(
+                key: ValueKey('search-site-${e.key}'),
+                label: Text('${state.siteName(e.key)} ${e.value}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                selected: _siteFilter == e.key,
+                onSelected: (_) => setState(() => _siteFilter = e.key),
+              ),
           ],
         ),
       ),
@@ -267,29 +271,7 @@ class _SearchPageState extends State<SearchPage> {
                         style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 14),
                       ),
                     ),
-                  if (_perSite.length > 1)
-                    SizedBox(
-                      height: 52,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(label: Text('全部 ${_results.length}'), selected: _siteFilter == null, onSelected: (_) => setState(() => _siteFilter = null)),
-                          ),
-                          for (final e in _perSite.entries)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: ChoiceChip(
-                                label: Text('${state.siteName(e.key)} ${e.value}'),
-                                selected: _siteFilter == e.key,
-                                onSelected: (_) => setState(() => _siteFilter = e.key),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
+                  if (_perSite.length > 1) _siteChoices(state),
                   Expanded(
                     child: recent.isNotEmpty
                         ? _recentOnTv(recent)
