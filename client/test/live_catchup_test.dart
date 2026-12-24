@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:tvbox_client/app_state.dart';
+import 'package:tvbox_client/desktop/desktop_window.dart';
 import 'package:tvbox_client/engine/engine_client.dart';
 import 'package:tvbox_client/engine/live_models.dart';
 import 'package:tvbox_client/main.dart';
@@ -14,6 +15,7 @@ import 'package:tvbox_client/settings.dart';
 
 import 'fake_engine.dart';
 import 'fake_player.dart';
+import 'fake_window.dart';
 
 /// Catch-up on the live page: the fake engine's 回看台 has two days of it, 普通台 none.
 void main() {
@@ -42,6 +44,29 @@ void main() {
   }
 
   String yesterday() => chinaDate(DateTime.now(), daysAgo: 1).substring(5);
+
+  testWidgets('Windows live TV uses a compact window and restores maximization without reopening the stream', (tester) async {
+    final window = FakeWindow()..isMaximized = true;
+    DesktopWindow.testWindow = window;
+    addTearDown(() => DesktopWindow.testWindow = null);
+    await openLive(tester);
+    final opened = player.opened.toList();
+    expect(opened, isNotEmpty);
+    await tester.tap(find.byKey(const Key('window-mini')));
+    tester.view.physicalSize = const Size(480, 270);
+    await tester.pump();
+    expect(window.isMaximized, isFalse);
+    expect(window.isAlwaysOnTop, isTrue);
+    expect(find.byTooltip('退出小窗 (Esc)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('window-mini')));
+    tester.view.physicalSize = const Size(1600, 1000);
+    await tester.pump();
+    expect(window.isMaximized, isTrue);
+    expect(window.isAlwaysOnTop, isFalse);
+    expect(player.opened, opened);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('a native live stream waits for video and retries a compatibility error once, on the same URL', (tester) async {
     final session = _LiveSession();

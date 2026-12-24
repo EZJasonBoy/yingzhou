@@ -1,13 +1,17 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tvbox_client/app_state.dart';
+import 'package:tvbox_client/desktop/desktop_window.dart';
 import 'package:tvbox_client/engine/engine_client.dart';
 import 'package:tvbox_client/engine/vod_models.dart';
 import 'package:tvbox_client/main.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'fake_engine.dart';
 import 'fake_player.dart';
+import 'fake_window.dart';
 
 /// The video-on-demand player changing line by itself: 推荐片 has three lines, and each test says which of them
 /// work. The player is [FakePlayer]; the engine is the fake one, which notes every line it is asked to resolve.
@@ -98,6 +102,34 @@ void main() {
 
   /// The line named at the top right of the player.
   void expectOnLine(String name) => expect(find.text(name), findsOneWidget, reason: 'the player should be on $name');
+
+  testWidgets('Windows mini-player keeps the stream and restores the prior window on Escape', (tester) async {
+    final window = FakeWindow();
+    DesktopWindow.testWindow = window;
+    addTearDown(() => DesktopWindow.testWindow = null);
+    await play(tester);
+    final normal = window.bounds.toRect();
+    await press(tester, find.byKey(const Key('window-mini')));
+    expect(window.isAlwaysOnTop, isTrue);
+    expect(window.isFrameless, isTrue);
+    expect(window.bounds.toRect().size, const Size(480, 270));
+    tester.view.physicalSize = const Size(320, 180);
+    await tester.pump();
+    expect(find.byKey(const Key('seek-bar')), findsOneWidget);
+    await press(tester, find.byKey(const Key('window-pin')));
+    expect(window.isAlwaysOnTop, isFalse);
+    tester.view.physicalSize = normal.size;
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(window.isFrameless, isFalse);
+    expect(window.minimumSize.toSize(), const Size(800, 520));
+    expect(window.bounds.toRect(), normal);
+    expect(player.opened, hasLength(1));
+    await press(tester, find.byKey(const Key('window-pin')));
+    expect(window.isAlwaysOnTop, isTrue);
+    await leave(tester);
+    expect(window.isAlwaysOnTop, isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('a line that does not resolve is skipped; the next one carries on from the saved position', (tester) async {
     await play(
