@@ -5,10 +5,13 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../cache_folders.dart';
 import 'poster_cache.dart';
 
 Future<PosterCache?> openPosterCache(int maxBytes) async {
   try {
+    final custom = CacheFolder.general?.directory('posters');
+    if (custom != null) return _DiskPosterCache(Directory(custom), maxBytes, null);
     final base = await getApplicationCacheDirectory();
     return _DiskPosterCache(Directory('${base.path}${Platform.pathSeparator}posters'), maxBytes, null);
   } catch (_) {
@@ -94,11 +97,13 @@ class _DiskPosterCache implements PosterCache {
 
   Future<List<FileSystemEntity>> _files() async {
     try {
-      return await _dir.list().where((e) => e is File).toList();
+      return await _dir.list(followLinks: false).where((e) => e is File && _imageName.hasMatch(e.uri.pathSegments.last)).toList();
     } on FileSystemException {
       return const [];
     }
   }
+
+  static final _imageName = RegExp(r'^[0-9a-f]{32}(\.tmp)?$');
 
   Future<void> _trim() async {
     _trimmed = true;

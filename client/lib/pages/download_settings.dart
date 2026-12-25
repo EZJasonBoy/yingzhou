@@ -152,7 +152,7 @@ class _DownloadSettingsState extends State<DownloadSettings> {
               Text(
                 info.locations.isNotEmpty
                     ? '下载存在映舟自己的文件夹里，卸载 App 时会一起删掉；想留下来就在「我的 → 下载」里导出。换位置只影响以后的下载，已经下载的留在原处。'
-                    : '默认和播放缓存放在一起（看过的部分不用再下载，清空缓存也不会删掉下载）。换位置只影响以后的下载，已经下载的留在原处。',
+                    : '清空播放缓存会保留离线下载。更改下载位置只影响以后的下载，已经下载的留在原处。',
                 style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
               ),
             ],

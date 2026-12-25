@@ -246,6 +246,8 @@ class _DetailPageState extends State<DetailPage> {
 
   /// The user picked [card] in 换一个: it is loaded as it is, and stays even without lines.
   void _pick(VodCard card) {
+    _probes.release(_probing);
+    _probing = null;
     setState(() {
       _picked = true;
       _shown = card;
@@ -371,11 +373,19 @@ class _DetailPageState extends State<DetailPage> {
 
   /// The probe of [line] / [episode] on every line of [d] that has it, unless there is a fresh one ([again] asks
   /// anew). A probe this page had under way for another episode stops.
-  LineProbeRun? _probeLines(VodDetail d, int line, int episode, {bool again = false}) {
+  LineProbeRun? _probeLines(VodDetail d, int line, int episode, {bool again = false, bool all = false}) {
     final state = AppScope.read(context);
     if (!state.connected) return null;
-    final run = _probes.probe(state.client, d, line: line, episode: episode, direct: state.fetchDirect, again: again);
-    if (run != null && run.running && !identical(run, _probing)) {
+    final run = _probes.probe(
+      state.client,
+      d,
+      line: line,
+      episode: episode,
+      direct: state.fetchDirect,
+      again: again,
+      limit: all ? 0 : LineProbeSettings.limit(state.settings),
+    );
+    if (!identical(run, _probing)) {
       _probes.release(_probing);
       _probing = run;
     }
@@ -605,7 +615,7 @@ class _DetailPageState extends State<DetailPage> {
       if (key != _probedKey) {
         _probedKey = key;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && identical(_d, d)) _probeLines(d, target.$1, target.$2);
+          if (mounted && identical(_d, d) && _probedKey == key) _probeLines(d, target.$1, target.$2);
         });
       }
     }
@@ -835,27 +845,48 @@ class _DetailPageState extends State<DetailPage> {
 
   /// A line's chip: its name ([_lineChip]) and what the probe says of it (the wave while it is measured).
   static Widget _lineLabel(List<PlayLine> lines, int i, bool simple, LineProbe? probe, ProbeWording wording) {
-    final name = Text(_lineChip(lines, i, simple));
+    final name = Text(_lineChip(lines, i, simple), maxLines: 1, overflow: TextOverflow.ellipsis);
     if (!LineProbeBadge.shows(probe, wording)) return name;
     return Row(
       mainAxisSize: MainAxisSize.min,
-      children: [name, const SizedBox(width: 8), LineProbeBadge(key: Key('detail-line-probe-$i'), probe: probe!, wording: wording)],
+      children: [Flexible(child: name), const SizedBox(width: 8), LineProbeBadge(key: Key('detail-line-probe-$i'), probe: probe!, wording: wording)],
     );
   }
 
-  /// After the lines: 「重新测一遍」 once they were probed, 「测一遍线路」 where the probe waits for 播放 (phones);
-  /// nothing with an engine from before the probe, or when only one line has the episode.
+  /// A manual check covers the whole episode, even on a phone with a smaller automatic budget.
   Widget? _probeAction(VodDetail d, LineProbeRun? run) {
     final target = _playTarget(d);
-    if (target == null || d.site.startsWith('drive:') || LineProbes.linesWith(d, target.$1, target.$2).length < 2) return null;
+    if (target == null || d.site.startsWith('drive:')) return null;
+    final count = run?.asked.length ?? LineProbes.linesWith(d, target.$1, target.$2).length;
+    if (count < 2) return null;
     // Probing by itself: no button until the history has said what to probe (a probe that has gone stale since
     // can be asked for again).
     if (run == null && LineProbeSettings.onDetail(context) && _probedKey == null) return null;
     if (run != null && run.unsupported) return null;
     final running = run?.running ?? false;
+    final many = count > LineProbeRun.batchSize || count > (run?.target ?? count);
+    if (many) {
+      final canExtend = run == null || run.target < count;
+      return Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (run != null) Text('${running ? '正在测' : '已测'} ${run.completed}/$count', style: Theme.of(context).textTheme.bodySmall),
+          if (canExtend || !running)
+            TextButton.icon(
+              key: const Key('detail-probe-all'),
+              onPressed: () => _probeLines(d, target.$1, target.$2, all: true, again: !canExtend),
+              icon: const Icon(Icons.speed_rounded, size: 18),
+              label: Text(!canExtend && run.completed == count ? '重新测试全部线路' : '测试全部线路'),
+            ),
+          if (run != null && running)
+            TextButton(key: const Key('detail-probe-stop'), onPressed: () => _probes.stop(run), child: const Text('停止')),
+        ],
+      );
+    }
     return TextButton.icon(
       key: const Key('detail-probe-again'),
-      onPressed: running ? null : () => _probeLines(d, target.$1, target.$2, again: true),
+      onPressed: running ? null : () => _probeLines(d, target.$1, target.$2, again: true, all: true),
       icon: const Icon(Icons.refresh_rounded, size: 18),
       label: Text(running ? '正在测…' : (run == null ? '测一遍线路' : '重新测一遍')),
     );

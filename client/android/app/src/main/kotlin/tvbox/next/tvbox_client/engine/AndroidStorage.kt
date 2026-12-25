@@ -6,6 +6,7 @@ import android.os.Environment
 import android.util.Log
 import okhttp3.OkHttpClient
 import tvbox.engine.core.Engine
+import tvbox.engine.core.cache.CacheDirectory
 import tvbox.engine.core.cache.StreamCache
 import tvbox.engine.core.cache.StreamStore
 import tvbox.engine.core.download.DownloadManager
@@ -30,7 +31,8 @@ object AndroidStorage {
 
     fun streamCache(context: Context, client: OkHttpClient, data: File): StreamCache {
         smallerDefaultCache(data)
-        val store = StreamStore(File(context.cacheDir, "stream"), DEFAULT_CACHE_MB * 1024L * 1024L, reserveBytes = RESERVE)
+        val root = CacheDirectory.embedded(context.filesDir, "stream", File(context.cacheDir, "stream"))
+        val store = StreamStore(root, DEFAULT_CACHE_MB * 1024L * 1024L, reserveBytes = RESERVE)
         return StreamCache(client, store, log = { Log.w(TAG, it) })
     }
 

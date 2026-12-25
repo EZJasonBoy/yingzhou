@@ -228,6 +228,7 @@ void main() {
       WidgetTester tester, {
       UserMode mode = UserMode.standard,
       SettingsStore? settings,
+      List<Map<String, Object>>? lines,
       Map<String, Map<String, Object>>? probe,
       Future<void>? gate,
       List<Map<String, Object>> history = const [],
@@ -239,7 +240,7 @@ void main() {
       addTearDown(tester.view.reset);
       player = FakePlayer();
       probeAsked = [];
-      final engine = fakeEngine(hasConfig: true, lines: threeLines, history: history, probe: probe, probeAsked: probeAsked, probeGate: gate);
+      final engine = fakeEngine(hasConfig: true, lines: lines ?? threeLines, history: history, probe: probe, probeAsked: probeAsked, probeGate: gate);
       await tester.pumpWidget(
         DeviceFormScope.fixed(
           form,
@@ -423,6 +424,57 @@ void main() {
       await leave(tester);
     });
 
+    final manyLines = [for (var i = 1; i <= 13; i++) fakeLine('源$i', '$i')];
+    final speeds = {for (var i = 13; i > 0; i--) '源$i': <String, Object>{'state': 'ok', 'bytesPerSecond': i * mb}};
+
+    testWidgets('测试全部线路 continues from six, maps batches to the right chips and plays the fastest', (tester) async {
+      await openDetail(tester, lines: manyLines, probe: speeds);
+      expect(find.text('已测 6/13'), findsOneWidget);
+      expect(probeAsked, hasLength(1));
+      await tester.tap(find.text('测试全部线路'));
+      await tester.pumpAndSettle();
+      expect(probeAsked.map((q) => (q['lines'] as List).length), [6, 6, 1]);
+      expect(find.text('已测 13/13'), findsOneWidget);
+      expect(onChip(6, find.textContaining('7.0 MB/s')), findsOneWidget);
+      expect(onChip(12, find.textContaining('13.0 MB/s')), findsOneWidget);
+      await tester.tap(find.text('播放'));
+      await pass(tester, const Duration(seconds: 1));
+      expect(player.opened, ['https://cdn.test/13/1.m3u8']);
+      expect(probeAsked, hasLength(3));
+      await leave(tester);
+    });
+
+    testWidgets('a 12-line automatic budget can be expanded while the first batch is in flight', (tester) async {
+      final settings = await store(UserMode.standard);
+      await settings.setString(LineProbeSettings.limitKey, '12');
+      final gate = Completer<void>();
+      await openDetail(tester, settings: settings, lines: manyLines, probe: speeds, gate: gate.future);
+      await tester.tap(find.text('测试全部线路'));
+      await tester.pump();
+      expect(probeAsked, hasLength(1));
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(probeAsked.map((q) => (q['lines'] as List).length), [6, 6, 1]);
+      expect(find.text('已测 13/13'), findsOneWidget);
+      await leave(tester);
+    });
+
+    testWidgets('stopping a long check on a phone prevents later requests', (tester) async {
+      final gate = Completer<void>();
+      await openDetail(tester, lines: manyLines, probe: speeds, gate: gate.future, form: DeviceForm.phone, size: const Size(412, 915));
+      final action = find.text('测试全部线路');
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pump();
+      await tester.ensureVisible(find.text('停止'));
+      await tester.tap(find.text('停止'));
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(probeAsked, hasLength(1));
+      expect(find.text('已测 0/13'), findsOneWidget);
+      await leave(tester);
+    });
+
     testWidgets('设置 → 播放: 打开详情时先测线路, on by default off phones', (tester) async {
       final settings = await store(UserMode.standard);
       await openDetail(tester, settings: settings);
@@ -440,6 +492,14 @@ void main() {
       expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
       expect(LineProbeSettings.resolve(MemorySettings(), phone: true), isFalse);
       expect(LineProbeSettings.resolve(MemorySettings(), phone: false), isTrue);
+      final limit = find.byKey(const Key('probe-limit'));
+      await tester.ensureVisible(limit);
+      await tester.pumpAndSettle();
+      await tester.tap(limit);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('全部线路').last);
+      await tester.pumpAndSettle();
+      expect(LineProbeSettings.limit(settings), 0);
     });
   });
 }

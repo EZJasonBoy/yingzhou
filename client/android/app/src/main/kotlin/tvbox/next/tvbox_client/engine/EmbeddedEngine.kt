@@ -75,7 +75,9 @@ object EmbeddedEngine {
         HostBridge.baseClient = client
         HostBridge.playbackClient = playbackClient
         // Copies of configs and site answers, so a start does not wait for the network.
-        val dataCache = tvbox.engine.core.cache.DataCache(File(data, "cache/data"))
+        val dataCache = tvbox.engine.core.cache.DataCache(
+            tvbox.engine.core.cache.CacheDirectory.embedded(app.filesDir, "data", File(data, "cache/data"))
+        )
         val locator = ConfigLocator("$local/file/")
         val js = JsRuntime(
             JsEnvironment(

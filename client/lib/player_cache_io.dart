@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'cache_folders.dart';
+
 String? _dir;
 bool _looked = false;
 
@@ -12,10 +14,12 @@ String? playerCacheDir() {
   _looked = true;
   if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) return null;
   try {
-    final dir = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}yingzhou-player-cache')..createSync(recursive: true);
-    for (final leftover in dir.listSync()) {
+    final custom = CacheFolder.playback?.directory('player');
+    final dir = Directory(custom ?? '${Directory.systemTemp.path}${Platform.pathSeparator}yingzhou-player-cache')..createSync(recursive: true);
+    for (final leftover in dir.listSync(followLinks: false)) {
+      if (leftover is! File || leftover.uri.pathSegments.last == '.yingzhou-cache') continue;
       try {
-        leftover.deleteSync(recursive: true);
+        leftover.deleteSync();
       } on FileSystemException {
         // In use.
       }

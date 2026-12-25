@@ -11,6 +11,9 @@ import '../settings.dart';
 class DesktopWindow {
   DesktopWindow._(this._window);
 
+  @visibleForTesting
+  static set testWindow(Window? value) => _instance = value == null ? null : DesktopWindow._(value);
+
   final Window? _window;
   Timer? _saveTimer;
 
@@ -51,6 +54,81 @@ class DesktopWindow {
   }
 
   bool get supported => _window != null;
+
+  bool get supportsMini => supported && defaultTargetPlatform == TargetPlatform.windows && !_pinned;
+  bool get alwaysOnTop => _guard(() => _window?.isAlwaysOnTop ?? false, false);
+  bool? _pinBeforePlayback;
+
+  void toggleAlwaysOnTop() => _guard(() {
+    if (!supportsMini) return;
+    if (!mini) _pinBeforePlayback ??= alwaysOnTop;
+    _window!.isAlwaysOnTop = !alwaysOnTop;
+  }, null);
+
+  ({Rect bounds, Size minimum, bool maximized, bool fullScreen, bool pinned, bool frameless})? _beforeMini;
+  bool get mini => _beforeMini != null;
+
+  /// Reuse the native window and its video surface. Capture normal bounds after leaving full screen and maximization.
+  bool enterMini() {
+    final window = _window;
+    if (window == null || !supportsMini || mini) return false;
+    final full = isFullScreen;
+    var maximized = false;
+    try {
+      _saveTimer?.cancel();
+      if (full) window.isFullScreen = false;
+      maximized = window.isMaximized;
+      final frame = window.bounds.toRect();
+      if (maximized) window.unmaximize();
+      _beforeMini = (
+        bounds: window.bounds.toRect(),
+        minimum: window.minimumSize.toSize(),
+        maximized: maximized,
+        fullScreen: full,
+        pinned: alwaysOnTop,
+        frameless: window.isFrameless,
+      );
+      window.minimumSize = const Size(320, 180).toNative();
+      window.setFrameless(true);
+      window.bounds = Rect.fromLTWH(frame.right - 504, frame.bottom - 294, 480, 270).toNative();
+      window.isAlwaysOnTop = true;
+      return true;
+    } catch (e) {
+      debugPrint('mini player: $e');
+      if (mini) {
+        exitMini();
+      } else {
+        if (maximized) _guard(window.maximize, null);
+        if (full) fullScreen = true;
+      }
+      return false;
+    }
+  }
+
+  void exitMini() {
+    final saved = _beforeMini;
+    final window = _window;
+    if (saved == null || window == null) return;
+    _guard(() {
+      if (window.isMaximized) window.unmaximize();
+      window.setFrameless(saved.frameless);
+      window.minimumSize = saved.minimum.toNative();
+      window.bounds = saved.bounds.toNative();
+      if (saved.maximized) window.maximize();
+      if (saved.fullScreen) window.isFullScreen = true;
+    }, null);
+    _guard(() => window.isAlwaysOnTop = saved.pinned, null);
+    _beforeMini = null;
+  }
+
+  void endPlayback() {
+    exitMini();
+    final pinned = _pinBeforePlayback;
+    if (pinned != null) _guard(() => _window!.isAlwaysOnTop = pinned, null);
+    _pinBeforePlayback = null;
+  }
+
+  void dragMini() => _guard(() => _window?.startDragging(), null);
 
   bool get isFullScreen => _guard(() => _window?.isFullScreen ?? false, false);
 
@@ -132,7 +210,7 @@ class DesktopWindow {
   void _save(SettingsStore settings) => _guard(() {
     final window = _window!;
     // Fullscreen and minimized are not where the window "is".
-    if (window.isFullScreen || window.isMinimized) return;
+    if (mini || window.isFullScreen || window.isMinimized) return;
     final maximized = window.isMaximized;
     final previous = settings.getString(_boundsKey)?.split(',');
     final r = _frameDrawnLater ? window.position.toOffset() & window.contentSize.toSize() : window.bounds.toRect();

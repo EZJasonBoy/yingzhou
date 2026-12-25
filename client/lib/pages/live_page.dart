@@ -7,6 +7,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../app_state.dart';
 import '../desktop/desktop_window.dart';
+import '../desktop/playback_window_controls.dart';
 import '../engine/engine_client.dart';
 import '../engine/live_models.dart';
 import '../external_playback.dart';
@@ -238,6 +239,7 @@ class _LivePageState extends State<LivePage> {
       _focus.requestFocus();
     } else {
       _suspendPlayback();
+      _window.endPlayback();
       _override = null;
       if (_immersive) {
         // Called while the shell builds: tell it after the frame.
@@ -250,6 +252,7 @@ class _LivePageState extends State<LivePage> {
 
   @override
   void dispose() {
+    if (widget.visible) _window.endPlayback();
     RemoteHost.instance.detach(_remote);
     _watchdog?.cancel();
     _clock?.cancel();
@@ -690,7 +693,24 @@ class _LivePageState extends State<LivePage> {
     }
   }
 
+  void _toggleMini() {
+    if (_window.mini) {
+      _window.exitMini();
+    } else if (!_window.enterMini()) {
+      _showOsd('无法开启小窗');
+      return;
+    }
+    setState(() => _immersive = _window.mini || _window.isFullScreen);
+    widget.onImmersiveChanged?.call(_immersive);
+    _focus.requestFocus();
+    _showOverlay();
+  }
+
   void _toggleImmersive() {
+    if (_window.mini) {
+      _toggleMini();
+      if (_immersive) return;
+    }
     final mobile = _mobile;
     if (mobile != null) {
       // Phones and tablets: through MobilePlayback (system bars, landscape), which reports back to _mobileChanged.
@@ -776,6 +796,8 @@ class _LivePageState extends State<LivePage> {
       _stepGroup(1);
     } else if (key == LogicalKeyboardKey.keyF) {
       _toggleImmersive();
+    } else if (key == LogicalKeyboardKey.escape && _window.mini) {
+      _toggleMini();
     } else if (key == LogicalKeyboardKey.escape && _immersive) {
       _toggleImmersive();
     } else if (key == LogicalKeyboardKey.escape && _catchup != null) {
@@ -797,7 +819,15 @@ class _LivePageState extends State<LivePage> {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final Widget body;
-    if (!state.hasConfig && state.loadingConfig) {
+    if (_immersive && _window.mini) {
+      body = Stack(
+        fit: StackFit.expand,
+        children: [
+          _buildPlayer(context),
+          if (_overlay) MiniPlayerBar(player: _playerOrNull, title: _channel?.name ?? '直播', onRestore: _toggleMini),
+        ],
+      );
+    } else if (!state.hasConfig && state.loadingConfig) {
       body = const Center(child: CircularProgressIndicator());
     } else if (!state.hasConfig && state.configError != null) {
       body = _message(Icons.cloud_off_rounded, '订阅加载失败\n${state.configError}', retry: state.reloadConfig);
@@ -1079,6 +1109,7 @@ class _LivePageState extends State<LivePage> {
           if (back == null && ch.urls.length > 1) IconButton(tooltip: '换线路 (→)', onPressed: () => _switchLine(1), icon: const Icon(Icons.swap_horiz_rounded)),
           if (_mobile == null) _playerChoiceButton(),
           _VolumeButton(player: _player, onToggleMute: _toggleMute),
+          if (_window.supportsMini) PlaybackWindowButtons(toggleMini: _toggleMini, onVideo: false),
           if (_window.supported) IconButton(tooltip: '全屏 (F / 双击)', onPressed: _toggleImmersive, icon: const Icon(Icons.fullscreen_rounded)),
           if (_mobile != null) IconButton(key: const Key('live-fullscreen'), tooltip: '全屏', onPressed: _toggleImmersive, icon: const Icon(Icons.fullscreen_rounded)),
         ],
@@ -1173,6 +1204,7 @@ class _LivePageState extends State<LivePage> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onDoubleTap: _window.supported ? _toggleImmersive : null,
+          onPanStart: _window.mini ? (_) => _window.dragMini() : null,
           // Phones and tablets: the touch layer below takes the taps.
           onTap: _mobile != null ? null : () {
             _focus.requestFocus();
@@ -1193,6 +1225,8 @@ class _LivePageState extends State<LivePage> {
                       const SizedBox(height: 12),
                       Text(
                         _status!,
+                        maxLines: _window.mini ? 2 : null,
+                        overflow: _window.mini ? TextOverflow.ellipsis : null,
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: Colors.white70),
                       ),
@@ -1380,6 +1414,7 @@ class _LivePageState extends State<LivePage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       _playerChoiceButton(onVideo: true),
+                      if (_window.supportsMini) PlaybackWindowButtons(toggleMini: _toggleMini),
                       if (_mobile?.pipSupported == true)
                         IconButton(tooltip: '小窗播放', onPressed: _enterPip, icon: const Icon(Icons.picture_in_picture_alt_rounded, color: Colors.white)),
                       IconButton(

@@ -9,9 +9,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tvbox_client/cache_folders.dart';
+import 'package:tvbox_client/cache_folders_io.dart';
 import 'package:tvbox_client/diagnostics/crash_record.dart';
 import 'package:tvbox_client/diagnostics/diagnostics.dart';
 import 'package:tvbox_client/diagnostics/diagnostics_store.dart';
+import 'package:tvbox_client/engine/downloads.dart';
+import 'package:tvbox_client/engine/engine_client.dart';
 import 'package:tvbox_client/engine/local_engine_io.dart';
 
 Directory get _engineDir => Directory(['..', 'engine', 'server', 'build', 'install', 'tvbox-engine'].join(Platform.pathSeparator));
@@ -84,6 +88,31 @@ void main() {
     final records = await diagnostics.store.list();
     return records.singleWhere((s) => s.record.source == CrashSource.engine).record;
   }
+
+  test('the bundled engine receives the chosen video folder, keeping downloads in their original store', () async {
+    final port = await _freePort();
+    final video = await Directory.fromUri(dir.uri.resolve('视频 cache/')).create();
+    final playback = await DiskCacheFolder.open(dir, playback: true);
+    await playback.save(video.path);
+    CacheFolder.playback = await DiskCacheFolder.open(dir, playback: true);
+    addTearDown(() => CacheFolder.playback = null);
+    expect(CacheFolder.playback!.unavailable, isFalse);
+    expect(Directory(CacheFolder.playback!.directory('stream')!).uri, video.uri.resolve('YingzhouCache/stream/'));
+    final data = Directory.fromUri(dir.uri.resolve('engine/'));
+    final e = engine = DesktopEngine(diagnostics: diagnostics, engineDir: _engineDir, extraArgs: ['--demo', '--data', data.path]);
+    expect(await e.start(port), isTrue);
+    final ready = DateTime.now().add(const Duration(seconds: 60));
+    while (!await _answers(port)) {
+      if (DateTime.now().isAfter(ready)) fail(e.recentOutput.join('\n'));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    final client = EngineClient(Uri.parse('http://127.0.0.1:$port'));
+    addTearDown(client.close);
+    final stream = await client.streamCache();
+    final downloads = await client.downloadSettings();
+    expect(Directory(stream.path).uri, video.uri.resolve('YingzhouCache/stream/'), reason: await log());
+    expect(Directory(downloads.path).uri, data.uri.resolve('cache/stream/'));
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
 
   test('an engine killed while it runs leaves its output and a record of the exit', () async {
     final port = await _freePort();

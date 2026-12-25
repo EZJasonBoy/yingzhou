@@ -1,11 +1,25 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tvbox_client/app_state.dart';
+import 'package:tvbox_client/cache_folders.dart';
 import 'package:tvbox_client/engine/engine_client.dart';
 import 'package:tvbox_client/main.dart';
 import 'package:tvbox_client/pages/stream_cache_settings.dart';
 
 import 'fake_engine.dart';
+
+class _VolumeFolder extends Fake implements CacheFolder {
+  @override
+  String selected = '';
+  @override
+  bool get pending => selected.isNotEmpty;
+  @override
+  bool get unavailable => false;
+  @override
+  Future<List<String>> volumes() async => ['/app/cache', '/storage/primary/cache', '/storage/card/cache'];
+  @override
+  Future<void> save(String parent) async => selected = parent;
+}
 
 /// 播放缓存 on the 源 page: what the engine's stream cache holds, its switch, its size, and emptying it.
 void main() {
@@ -34,6 +48,37 @@ void main() {
     expect(usage(tester), '已用 1.2 GB / 2 GB · 3 个视频');
     expect(find.textContaining(r'C:\data\cache\stream'), findsOneWidget);
     expect(tester.widget<SwitchListTile>(find.byKey(const Key('stream-cache-switch'))).value, isTrue);
+  });
+
+  testWidgets('Android cache location supports a subfolder on removable storage and can be reset', (tester) async {
+    final folder = _VolumeFolder();
+    CacheFolder.playback = folder;
+    addTearDown(() => CacheFolder.playback = null);
+    await openSources(tester, cache: holding());
+    final tile = find.byKey(const Key('playback-cache-folder'));
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('应用内部'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外部存储 1').last);
+    await tester.pumpAndSettle();
+    final name = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextFormField));
+    await tester.enterText(name, '..');
+    await tester.tap(find.text('使用此目录'));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入单个目录名称'), findsOneWidget);
+    await tester.enterText(name, '视频缓存');
+    await tester.tap(find.text('使用此目录'));
+    await tester.pumpAndSettle();
+    expect(folder.selected, '/storage/card/cache/视频缓存');
+    final reset = find.byKey(const Key('playback-cache-reset'));
+    await tester.ensureVisible(reset);
+    await tester.pumpAndSettle();
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect(folder.selected, isEmpty);
   });
 
   testWidgets('the switch and the size change only their own setting', (tester) async {

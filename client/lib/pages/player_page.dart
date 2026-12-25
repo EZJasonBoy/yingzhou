@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../app_state.dart';
 import '../desktop/desktop_window.dart';
+import '../desktop/playback_window_controls.dart';
 import '../diagnostics/dev_log.dart';
 import '../engine/danmaku_models.dart';
 import '../engine/engine_client.dart';
@@ -443,6 +444,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _bufferWatch?.cancel();
     _buffered.dispose();
     _settings.setString(_volumeKey, _player.state.volume.toStringAsFixed(0));
+    _window.endPlayback();
     if (_window.isFullScreen) _window.fullScreen = false;
     _window.title = '映舟';
     _saveProgress();
@@ -1239,13 +1241,34 @@ class _PlayerPageState extends State<PlayerPage> {
     _showOsd('倍速 ${next}x');
   }
 
+  void _toggleMini() {
+    if (_window.mini) {
+      _window.exitMini();
+    } else if (!_window.enterMini()) {
+      _showOsd('无法开启小窗');
+      return;
+    }
+    setState(() {
+      _panel = null;
+      _statsOpen = false;
+    });
+    _focus.requestFocus();
+    _pokeControls();
+  }
+
   void _toggleFullScreen() {
     if (!_window.supported) return;
-    _window.toggleFullScreen();
+    if (_window.mini) {
+      _window.exitMini();
+      _window.fullScreen = true;
+    } else {
+      _window.toggleFullScreen();
+    }
     setState(() {});
   }
 
   void _back() {
+    if (_window.mini) return _toggleMini();
     final mobile = _mobile;
     if (mobile != null && mobile.locked) {
       // Locked: nothing but the lock button does anything, the back gesture included.
@@ -1314,7 +1337,8 @@ class _PlayerPageState extends State<PlayerPage> {
     final pip = _mobile?.inPip ?? false;
     final inline = _inline(context);
     // 「正在换线路」 over the picture, in place of the spinner and the notices (upright on a phone, under it).
-    final switching = _switchingShown && !inline;
+    final mini = _window.mini;
+    final switching = _switchingShown && !inline && !mini;
     // The side panels over the picture; upright on a phone they open under it instead (see _buildPhoneInfo).
     final sidePanels = !inline && !pip;
     // Everything drawn over the picture (bars, panels, notices) is dark whatever the app's theme is: it sits on video.
@@ -1342,6 +1366,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 if (_mobile != null) _buildTouchLayer() else
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  onPanStart: mini ? (_) => _window.dragMini() : null,
                   // Desktop: click pauses, double-click goes fullscreen. Touch: tap shows/hides the controls.
                   onTap: _desktop
                       ? () {
@@ -1355,11 +1380,12 @@ class _PlayerPageState extends State<PlayerPage> {
                 // Danmaku over the picture, under everything else; clicks go through to the picture.
                 if (_danmakuPrefs.enabled && _danmaku.items.isNotEmpty && !pip)
                   IgnorePointer(child: DanmakuOverlay(key: const Key('danmaku-overlay'), player: _player, comments: _danmaku.items, prefs: _danmakuPrefs)),
-                AnimatedOpacity(
-                  opacity: _barsVisible ? 1 : 0,
-                  duration: const Duration(milliseconds: 200),
-                  child: IgnorePointer(ignoring: !_barsVisible, child: _tvMode ? _tvBars(context) : _buildControls(context)),
-                ),
+                if (!mini)
+                  AnimatedOpacity(
+                    opacity: _barsVisible ? 1 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: IgnorePointer(ignoring: !_barsVisible, child: _tvMode ? _tvBars(context) : _buildControls(context)),
+                  ),
                 // The lock, over the picture when it fills the screen; a locked screen shows nothing else.
                 if (_mobile != null && !inline && !pip)
                   AnimatedOpacity(
@@ -1399,6 +1425,8 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                   ),
                 if (switching) _buildSwitching(),
+                if (mini && _barsVisible)
+                  MiniPlayerBar(player: _player, title: _detail.name, onRestore: _toggleMini, seekBar: _seekBar()),
                 // The panel, in a focus scope of its own (keyed by which panel it is, so one that replaces another
                 // starts afresh and takes the remote's focus).
                 if (_buildPanel(context, sidePanels) case final panel?)
@@ -1460,6 +1488,13 @@ class _PlayerPageState extends State<PlayerPage> {
         final playingStarted = _session?.reportsFirstFrame == true ? _started : _player.state.duration > Duration.zero;
         final text = _error ?? (snap.data == true || !playingStarted ? _status : null);
         if (text == null) return const SizedBox.shrink();
+        if (_window.mini) {
+          return Center(
+            child: _error == null
+                ? const IgnorePointer(child: CircularProgressIndicator(color: Colors.white70))
+                : FilledButton.tonal(onPressed: _toggleMini, child: const Text('播放失败，返回处理')),
+          );
+        }
         return Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1527,6 +1562,22 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
+  Widget _seekBar() => ValueListenableBuilder<List<BufferedRange>>(
+    valueListenable: _buffered,
+    builder: (context, buffered, _) => StreamBuilder<Duration>(
+      stream: _player.stream.position,
+      initialData: _player.state.position,
+      builder: (context, snap) => SeekBar(
+        key: const Key('seek-bar'),
+        position: snap.data ?? Duration.zero,
+        duration: _player.state.duration,
+        buffered: buffered,
+        onSeek: _seekTo,
+        onInteraction: _pokeControls,
+      ),
+    ),
+  );
+
   Widget _buildBars(BuildContext context, String title) {
     return SafeArea(
       child: Column(
@@ -1551,6 +1602,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                   ),
                 ),
+                if (_window.supportsMini) PlaybackWindowButtons(toggleMini: _toggleMini),
                 IgnorePointer(
                   child: Text(
                     _lineCaption,
@@ -1561,21 +1613,7 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           ),
           const Spacer(),
-          ValueListenableBuilder<List<BufferedRange>>(
-            valueListenable: _buffered,
-            builder: (context, buffered, _) => StreamBuilder<Duration>(
-              stream: _player.stream.position,
-              initialData: _player.state.position,
-              builder: (context, snap) => SeekBar(
-                key: const Key('seek-bar'),
-                position: snap.data ?? Duration.zero,
-                duration: _player.state.duration,
-                buffered: buffered,
-                onSeek: _seekTo,
-                onInteraction: _pokeControls,
-              ),
-            ),
-          ),
+          _seekBar(),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
             child: Row(
