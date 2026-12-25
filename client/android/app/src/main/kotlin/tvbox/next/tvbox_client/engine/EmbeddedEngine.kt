@@ -95,7 +95,7 @@ object EmbeddedEngine {
         val engine = Engine(
             info = EngineInfo(
                 name = "tvbox-engine",
-                version = "0.4.34",
+                version = "0.4.342",
                 platform = "android-${android.os.Build.VERSION.SDK_INT}",
                 capabilities = Capabilities(jar = false, js = false, py = false, sniff = false),
             ),

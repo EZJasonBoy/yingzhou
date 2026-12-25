@@ -2,6 +2,13 @@
 
 版本由 GitHub Actions 打包发布在 [Releases](https://github.com/Sa1koro/yingzhou/releases)（目前都是预发布版）。以下按版本和开发迭代记录，最新的在上面。当前状态和已知缺口见 [docs/status.md](docs/status.md)。
 
+## v0.4.342（2026-12-25）
+
+- 详情页新增「测试全部线路」，可以接着测完当前这一集的其余线路，查看进度或随时停止。在「设置 → 播放 → 线路体检」里可以选自动测前 3、6、12、24 条或全部，默认 6 条。[#4](https://github.com/Sa1koro/yingzhou/issues/4)
+- 搜索结果的来源按钮会自动换行。来源多时可以在筛选区上下滚动，直接点击靠后的站点。[#6](https://github.com/Sa1koro/yingzhou/issues/6)
+- 播放缓存和普通缓存可以分别选目录。入口在「设置 → 播放 → 播放缓存」和「设置 → 下载与数据 → 缓存」。桌面端可选文件夹，Android 可选应用能写入的存储位置和子目录。完全退出并重新打开映舟后生效，旧缓存和离线下载保留在原处。[#6](https://github.com/Sa1koro/yingzhou/issues/6)
+- Windows 点播和直播都能切换小窗，普通窗口也可单独置顶。小窗默认置顶，点图钉可取消，按 Esc 恢复之前的窗口。[#2](https://github.com/Sa1koro/yingzhou/issues/2)
+
 ## v0.4.34（2026-12-04）
 
 - Android 手机和平板、Android TV 默认用 Media3（ExoPlayer）播放，视频直接输出到原生 SurfaceView，减少高分辨率视频经过 Flutter 纹理合成的开销。推荐模式遇到解码或视频输出不兼容，会在同一片源上尝试 mpv。
